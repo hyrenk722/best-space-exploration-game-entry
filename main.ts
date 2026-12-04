@@ -1,6 +1,7 @@
 // main.ts — Veil Cartographer hand-in: copies game/ + screenshots/ to /output
 // and writes /output/dossier.json with buildDossier from vendor/makefun-game.ts.
-// v1: every gate lives in main(). v2 splits the gates into validate().
+// v2: the gates live in validate(); check_gate() calls validate() and reports.
+// The output is byte-identical to v1.
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,14 +20,18 @@ const CAPS = {
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG_MAGIC = [0xff, 0xd8, 0xff];
 
+/** What validate() measured, for the log line. */
+interface HandIn {
+  gameBytes: number;
+  shotCount: number;
+}
+
 function fail(message: string): never {
   throw new Error(`main.ts: ${message}`);
 }
 
-function main(): void {
-  const gameDir = join(REPO_ROOT, 'game');
-  const shotsDir = join(REPO_ROOT, 'screenshots');
-
+/** Every gate the hand-in must pass, before anything is written. */
+function validate(gameDir: string, shotsDir: string): HandIn {
   // Gate: game/ is a directory holding index.html.
   if (!existsSync(gameDir) || !statSync(gameDir).isDirectory()) fail('game/: no such directory');
   const indexHtml = join(gameDir, 'index.html');
@@ -68,6 +73,21 @@ function main(): void {
     if (!isPng && !isJpeg) fail(`screenshots/${name}: neither PNG nor JPEG`);
   }
 
+  return { gameBytes, shotCount: shots.length };
+}
+
+/** Run the gates and say so; throws on the first gate that fails. */
+function check_gate(gameDir: string, shotsDir: string): HandIn {
+  const measured = validate(gameDir, shotsDir);
+  console.log(`main.ts: gates pass (game ${measured.gameBytes} bytes, ${measured.shotCount} screenshots)`);
+  return measured;
+}
+
+function main(): void {
+  const gameDir = join(REPO_ROOT, 'game');
+  const shotsDir = join(REPO_ROOT, 'screenshots');
+  const measured = check_gate(gameDir, shotsDir);
+
   // Hand the game in: /output is a mount point, so only mkdir + copy into it.
   mkdirSync(OUT, { recursive: true });
   cpSync(gameDir, join(OUT, 'game'), { recursive: true });
@@ -77,7 +97,7 @@ function main(): void {
   const dossier = buildDossier(OUT, CAPS);
   if (dossier.length > 1572864) fail('dossier.json: over 1.5 MiB');
   writeFileSync(join(OUT, 'dossier.json'), dossier);
-  console.log(`main.ts: wrote ${OUT} (game ${gameBytes} bytes, ${shots.length} screenshots, dossier ${dossier.length} bytes)`);
+  console.log(`main.ts: wrote ${OUT} (game ${measured.gameBytes} bytes, ${measured.shotCount} screenshots, dossier ${dossier.length} bytes)`);
 }
 
 main();
